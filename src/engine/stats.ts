@@ -2,6 +2,8 @@ import type { Character, StatBreakdown } from './types'
 import type { DonBonuses } from './dons'
 import { ITEMS_LIST } from './items'
 import type { ItemDef } from './items'
+import { getFatigueState } from './travel'
+import { carriedInventory } from './mounts'
 
 /** PV maximum brut = 15 + constitution (les blessures ne changent PAS le max) */
 export function calcHpBase(character: Character): number {
@@ -104,16 +106,29 @@ export function calcPeRecovery(character: Character, donBonuses?: DonBonuses): n
   return 4
 }
 
-export function calcFvMax(character: Character, donBonuses?: DonBonuses): StatBreakdown {
-  const con      = character.constitution
-  const conBonus = donBonuses?.characteristics?.constitution ?? 0
-  const sources: StatBreakdown['sources'] = [
-    { label: `Constitution (${con})`, value: con },
-  ]
-  if (conBonus !== 0) {
-    sources.push({ label: `Constitution — dons (${conBonus > 0 ? '+' : ''}${conBonus})`, value: conBonus })
-  }
-  return { total: con + conBonus, sources }
+/**
+ * Poids porté (kg). Un objet équipé n'est pas compté (1 unité exclue par stack équipée).
+ */
+export function calcInventoryWeight(character: Character, items: ItemDef[] = ITEMS_LIST): StatBreakdown {
+  const equippedIds = new Set([
+    ...Object.values(character.equipped ?? {}),
+    ...(character.equippedList ?? []),
+  ])
+  const sources: StatBreakdown['sources'] = []
+  // Ce qui est sur la monture (chargé ou équipé dessus) n'est pas porté par le personnage
+  const kg = carriedInventory(character).reduce((sum, item) => {
+    const def = items.find((d) => d.id === item.itemId)
+    if (!def) return sum
+    const countingQty = equippedIds.has(item.id) ? Math.max(0, item.quantity - 1) : item.quantity
+    if (countingQty > 0 && def.weight > 0) {
+      sources.push({
+        label: countingQty > 1 ? `${def.name} ×${countingQty}` : def.name,
+        value: parseFloat((def.weight * countingQty).toFixed(2)),
+      })
+    }
+    return sum + def.weight * countingQty
+  }, 0)
+  return { total: parseFloat(kg.toFixed(2)), sources }
 }
 
 export function calcInventoryPassiveBonuses(character: Character, items: ItemDef[] = ITEMS_LIST): {
@@ -182,7 +197,7 @@ export function calcBM(skillLevel: number): number {
   return Math.floor(Math.min(skillLevel, 20) / 4)
 }
 
-export type BarColorScheme = 'hp' | 'pe' | 'hunger' | 'thirst' | 'stress' | 'fv' | 'encombrement' | 'corruption'
+export type BarColorScheme = 'hp' | 'pe' | 'hunger' | 'thirst' | 'stress' | 'fatigue' | 'encombrement' | 'corruption'
 
 export function getBarColor(scheme: BarColorScheme, current: number, max: number): string {
   const ratio = max > 0 ? current / max : 0
@@ -211,11 +226,12 @@ export function getBarColor(scheme: BarColorScheme, current: number, max: number
       if (current <= 150) return 'bg-orange-500'
       return 'bg-red-600'
 
-    case 'fv':
-      if (ratio <= 0.5)  return 'bg-emerald-500'
-      if (ratio <= 0.75) return 'bg-yellow-400'
-      if (ratio <= 1)    return 'bg-orange-500'
-      return 'bg-red-600'
+    case 'fatigue':
+      if (current <= 0) return 'bg-emerald-500'
+      if (current === 1) return 'bg-yellow-400'
+      if (current === 2) return 'bg-orange-500'
+      if (current === 3) return 'bg-red-600'
+      return 'bg-red-900'
 
     case 'encombrement':
       if (current <= 10) return 'bg-emerald-500'
@@ -239,11 +255,10 @@ export function getStressThresholdLabel(stress: number): string | null {
   return null
 }
 
-export function getFvEffectLabel(fv: number, effectiveConstitution: number): string | null {
-  const half = Math.ceil(effectiveConstitution / 2)
-  if (fv >= effectiveConstitution) return 'Épuisé — jet Constitution DC 14 / heure'
-  if (fv >= half)                  return '-1 à tous les jets physiques'
-  return null
+export function getFatigueEffectLabel(level: number): string | null {
+  if (level <= 0) return null
+  const state = getFatigueState(level)
+  return `${state.label} — ${state.effect}`
 }
 
 export function getEncombrementEffectLabel(kg: number): string | null {

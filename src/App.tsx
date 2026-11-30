@@ -5,19 +5,21 @@ import { CharacteristicsTab } from './components/tabs/CharacteristicsTab'
 import { SkillsTab } from './components/tabs/SkillsTab'
 import { CombatTab } from './components/tabs/CombatTab'
 import { InventoryTab } from './components/tabs/InventoryTab'
+import { MountTab } from './components/tabs/MountTab'
 import { TechniquesTab } from './components/tabs/TechniquesTab'
 import { MagicTab } from './components/tabs/MagicTab'
 import { TurnPlannerTab } from './components/tabs/TurnPlannerTab'
 import { FavoritesBlock } from './components/tabs/FavoritesBlock'
 import { ReputationBar } from './components/ui/ReputationBar'
 
-type Tab = 'accueil' | 'personnage' | 'combat' | 'inventaire' | 'techniques' | 'magie' | 'planif'
+type Tab = 'accueil' | 'personnage' | 'combat' | 'inventaire' | 'monture' | 'techniques' | 'magie' | 'planif'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'accueil',    label: 'Accueil' },
   { id: 'personnage', label: 'Perso' },
   { id: 'combat',     label: 'Combat' },
   { id: 'inventaire', label: 'Inventaire' },
+  { id: 'monture',    label: 'Monture' },
   { id: 'techniques', label: 'Techniques' },
   { id: 'magie',      label: 'Magie' },
   { id: 'planif',     label: 'Planif' },
@@ -359,6 +361,7 @@ export default function App() {
           )}
           {activeTab === 'combat'     && <CombatTab />}
           {activeTab === 'inventaire' && <InventoryTab highlightId={highlightInventoryId} />}
+          {activeTab === 'monture'    && <MountTab />}
           {activeTab === 'techniques' && <TechniquesTab />}
           {activeTab === 'magie'      && secretUnlocked && <MagicTab />}
           {activeTab === 'planif'     && planifUnlocked && <TurnPlannerTab />}

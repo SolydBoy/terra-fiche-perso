@@ -2,6 +2,10 @@ import { useState } from 'react'
 import type { Wound, WoundSeverity } from '../../engine/types'
 import { useCharacterStore } from '../../store/characterStore'
 import { calcHpBase } from '../../engine/stats'
+import {
+  MOUNT_NIGHTS, clampFatigue, fatigueDeltaFromNR, getCharacterFatigue, getFatigueState, getMountState,
+} from '../../engine/travel'
+import type { MountNight } from '../../engine/travel'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -258,9 +262,23 @@ export function RestModal({ onClose }: { onClose: () => void }) {
   const [phase, setPhase]             = useState<'nr' | 'resolve'>('nr')
   const [nr, setNr]                   = useState<NR | null>(null)
   const [resolutions, setResolutions] = useState<WoundResolution[]>([])
-  const [fvReset, setFvReset]         = useState(false)
+  const [restDay, setRestDay]         = useState(false)
+  const [mountNight, setMountNight]   = useState<MountNight>('nourrie')
 
   const { character, updateField, removeWound, toggleWoundTreated, updateWoundSeverity, updateWoundHpCost } = useCharacterStore()
+
+  // Fatigue de route : la nuit agit selon le NR, une journée sans marcher retire un cran de plus
+  const fatigue        = getCharacterFatigue(character)
+  const fatigueDelta   = nr !== null ? fatigueDeltaFromNR(nr) + (restDay ? -1 : 0) : 0
+  const newFatigue     = clampFatigue(fatigue + fatigueDelta)
+  const monture        = character.monture
+  const mountDelta     = MOUNT_NIGHTS.find((n) => n.id === mountNight)!.delta
+  const newMountFatigue = monture ? clampFatigue(monture.fatigue + mountDelta) : 0
+  const fatigueText    = `Fatigue ${fatigue} → ${newFatigue} (${getFatigueState(newFatigue).label})`
+  const fatigueColor   = newFatigue > fatigue ? 'text-orange-400' : 'text-teal-400'
+  const mountText      = monture
+    ? `${monture.nom || 'Monture'} ${monture.fatigue} → ${newMountFatigue} (${getMountState(newMountFatigue).label})`
+    : null
 
   function selectNr(value: NR) {
     setNr(value)
@@ -325,8 +343,9 @@ export function RestModal({ onClose }: { onClose: () => void }) {
       updateField('hpCurrent', Math.min(fresh.hpCurrent + totalHpGain, calcHpBase(fresh)))
     }
 
-    if (fvReset) {
-      updateField('fv', -1)
+    updateField('fatigueRoute', newFatigue)
+    if (monture) {
+      updateField('monture', { ...monture, fatigue: newMountFatigue })
     }
 
     const c = useCharacterStore.getState().character
@@ -366,6 +385,53 @@ export function RestModal({ onClose }: { onClose: () => void }) {
           {/* ── Phase 1 : Sélection du NR ── */}
           {phase === 'nr' && (
             <div className="space-y-4">
+              {/* Journée sans marcher */}
+              <button
+                onClick={() => setRestDay(v => !v)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border
+                            text-xs transition-colors text-left ${
+                  restDay
+                    ? 'border-teal-600 bg-teal-900/20 text-teal-300'
+                    : 'border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0
+                                  transition-colors ${
+                  restDay ? 'border-teal-500 bg-teal-600' : 'border-zinc-600'
+                }`}>
+                  {restDay && <span className="text-black text-[10px] font-bold leading-none">✓</span>}
+                </span>
+                <span>
+                  Journée entière sans marcher
+                  <span className="text-zinc-600 ml-1">(−1 cran de fatigue supplémentaire)</span>
+                </span>
+              </button>
+
+              {/* Nuit de la monture */}
+              {monture && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] uppercase tracking-widest text-zinc-500 font-bold">
+                    Nuit de {monture.nom || 'la monture'}
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {MOUNT_NIGHTS.map((n) => (
+                      <button
+                        key={n.id}
+                        onClick={() => setMountNight(n.id)}
+                        className={`py-1.5 px-1 rounded-lg border text-[10px] leading-tight transition-colors ${
+                          mountNight === n.id
+                            ? 'border-orange-500 bg-orange-900/30 text-orange-200'
+                            : 'border-zinc-700 text-zinc-500 hover:border-zinc-500'
+                        }`}
+                      >
+                        {n.label}
+                        <span className="block font-mono opacity-70">{n.delta > 0 ? `+${n.delta}` : n.delta === 0 ? '±0' : n.delta}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <p className="text-xs text-zinc-400">Quel est le Niveau de Repos de cette nuit ?</p>
               <div className="grid grid-cols-6 gap-2">
                 {NR_OPTIONS.map(opt => (
@@ -379,27 +445,9 @@ export function RestModal({ onClose }: { onClose: () => void }) {
                   </button>
                 ))}
               </div>
-              {/* FV → −1 */}
-              <button
-                onClick={() => setFvReset(v => !v)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border
-                            text-xs transition-colors text-left ${
-                  fvReset
-                    ? 'border-teal-600 bg-teal-900/20 text-teal-300'
-                    : 'border-zinc-700 text-zinc-500 hover:border-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0
-                                  transition-colors ${
-                  fvReset ? 'border-teal-500 bg-teal-600' : 'border-zinc-600'
-                }`}>
-                  {fvReset && <span className="text-black text-[10px] font-bold leading-none">✓</span>}
-                </span>
-                <span>
-                  Ce repos ramène la FV à <span className="font-bold font-mono">−1</span>
-                  <span className="text-zinc-600 ml-1">(relais / avant-poste / nuits suffisantes en ville)</span>
-                </span>
-              </button>
+              <p className="text-[10px] text-zinc-600 -mt-1">
+                Fatigue de route : NR −2 → +1 cran · −1/0 → aucun changement · +1/+2 → −1 cran · +3 → −2 crans
+              </p>
 
               <button
                 onClick={onClose}
@@ -417,7 +465,8 @@ export function RestModal({ onClose }: { onClose: () => void }) {
               {character.wounds.length === 0 ? (
                 <p className="text-xs text-zinc-500 italic text-center py-6">
                   Aucune blessure — le personnage récupère sans complication.
-                  {fvReset && <span className="block mt-1 text-teal-400 not-italic">FV → −1</span>}
+                  <span className={`block mt-1 not-italic ${fatigueColor}`}>{fatigueText}</span>
+                  {mountText && <span className="block mt-1 text-teal-400 not-italic">{mountText}</span>}
                   <span className="block mt-1 text-blue-400 not-italic">−40 Faim · −50 Soif</span>
                 </p>
               ) : (
@@ -453,11 +502,10 @@ export function RestModal({ onClose }: { onClose: () => void }) {
                       {summary.aggravated} aggravation{summary.aggravated > 1 ? 's' : ''}
                     </span>
                   )}
-                  {fvReset && (
-                    <span className="text-teal-400">FV → −1</span>
-                  )}
+                  <span className={fatigueColor}>{fatigueText}</span>
+                  {mountText && <span className="text-teal-400">{mountText}</span>}
                   <span className="text-blue-400">−40 Faim · −50 Soif</span>
-                  {summary.hpGain === 0 && summary.healed === 0 && summary.treated === 0 && summary.aggravated === 0 && !fvReset && (
+                  {summary.hpGain === 0 && summary.healed === 0 && summary.treated === 0 && summary.aggravated === 0 && (
                     <span className="text-zinc-500">Aucun changement aux blessures</span>
                   )}
                 </div>

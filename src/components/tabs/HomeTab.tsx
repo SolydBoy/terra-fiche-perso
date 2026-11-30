@@ -7,14 +7,16 @@ import { useCharacterStore } from '../../store/characterStore'
 import { StatBar } from '../ui/StatBar'
 import {
   calcHpMax,
-  calcFvMax,
   calcEncombrementMax,
   calcInventoryPassiveBonuses,
+  calcInventoryWeight,
   getBarColor,
   getStressThresholdLabel,
-  getFvEffectLabel,
+  getFatigueEffectLabel,
   getEncombrementEffectLabel,
 } from '../../engine/stats'
+import { FATIGUE_MAX, getCharacterFatigue, getFatigueState, getMountState } from '../../engine/travel'
+import { carriedInventory } from '../../engine/mounts'
 import type { Wound, WoundSeverity, Trait } from '../../engine/types'
 import { ITEMS_ALL as ITEMS_LIST } from '../../engine/items-merged'
 import { useItemsStore } from '../../store/itemsStore'
@@ -701,11 +703,10 @@ function ReposLauncher({ onOpen }: { onOpen: () => void }) {
 
 function TravelLauncher({ onOpen }: { onOpen: () => void }) {
   const { character } = useCharacterStore()
-  const donBonuses  = computeAllBonuses(character)
-  const effectiveCon = character.constitution + (donBonuses.characteristics?.constitution ?? 0)
-  const halfSeuil   = Math.ceil(effectiveCon / 2)
-  const isEpuise    = character.fv >= effectiveCon
-  const isDemiSeuil = character.fv >= halfSeuil && !isEpuise
+  const fatigue     = getCharacterFatigue(character)
+  const state       = getFatigueState(fatigue)
+  const monture     = character.monture
+  const stateColor  = fatigue >= 3 ? 'text-red-400 font-bold' : fatigue === 2 ? 'text-orange-400 font-semibold' : fatigue === 1 ? 'text-yellow-400' : 'text-emerald-500'
 
   return (
     <button
@@ -729,22 +730,17 @@ function TravelLauncher({ onOpen }: { onOpen: () => void }) {
             Résoudre le Voyage
           </p>
           <p className="text-[11px] text-zinc-500 mt-0.5">
-            Choisir terrain · durée · appliquer FV, faim, soif et stress
+            Une journée · terrain · allure · jet d'endurance
           </p>
         </div>
 
         <div className="flex flex-col items-end gap-1 shrink-0">
-          <span className="text-[10px] text-zinc-400 font-mono">
-            FV {character.fv} / {effectiveCon}
+          <span className={`text-[10px] ${stateColor} ${fatigue >= FATIGUE_MAX ? 'animate-pulse' : ''}`}>
+            {state.label} ({fatigue}/{FATIGUE_MAX})
           </span>
-          {isEpuise && (
-            <span className="text-[10px] text-red-400 font-bold animate-pulse">
-              🔴 Épuisé
-            </span>
-          )}
-          {isDemiSeuil && (
-            <span className="text-[10px] text-orange-400 font-semibold">
-              🟡 Demi-seuil
+          {monture && (
+            <span className="text-[10px] text-zinc-500">
+              🐎 {monture.nom || 'Monture'} · {getMountState(monture.fatigue).label}
             </span>
           )}
         </div>
@@ -822,7 +818,6 @@ export function HomeTab() {
 
 
   const donBonuses    = computeAllBonuses(character)
-  const effectiveCon  = character.constitution + (donBonuses.characteristics.constitution ?? 0)
 
   // Jets journaliers
   const perceptionBase      = (character.skills ?? {})['perception'] ?? 0
@@ -830,10 +825,11 @@ export function HomeTab() {
   const perceptionLvl       = perceptionSources.reduce((s, src) => s + src.value, 0)
 
   const hpBreakdown   = calcHpMax(character, donBonuses)
-  const fvBreakdown   = calcFvMax(character, donBonuses)
   const encoBreakdown = calcEncombrementMax(character, items)
+  const fatigue       = getCharacterFatigue(character)
 
-  const inventory    = character.inventory ?? []
+  // Ce qui est sur la monture n'occupe ni le poids ni les places du personnage
+  const inventory    = carriedInventory(character)
   const equippedIds  = new Set([
     ...Object.values(character.equipped ?? {}),
     ...(character.equippedList ?? []),
@@ -841,20 +837,8 @@ export function HomeTab() {
   const passiveBonuses = calcInventoryPassiveBonuses(character, items)
 
   // Poids : items équipés → seulement 1 unité exclue (le reste de la stack compte)
-  const weightSources: { label: string; value: number }[] = []
-  const inventoryKg = inventory.reduce((sum, item) => {
-    const def = items.find((d) => d.id === item.itemId)
-    if (!def) return sum
-    const countingQty = equippedIds.has(item.id) ? Math.max(0, item.quantity - 1) : item.quantity
-    if (countingQty > 0 && def.weight > 0) {
-      weightSources.push({
-        label: countingQty > 1 ? `${def.name} ×${countingQty}` : def.name,
-        value: parseFloat((def.weight * countingQty).toFixed(2)),
-      })
-    }
-    return sum + def.weight * countingQty
-  }, 0)
-  const weightBreakdown = { total: parseFloat(inventoryKg.toFixed(2)), sources: weightSources }
+  const weightBreakdown = calcInventoryWeight(character, items)
+  const inventoryKg     = weightBreakdown.total
 
   const effectiveMoyensMax    = (character.objetsMoyensMax ?? 1) + passiveBonuses.moyenSlots
   const effectiveGrandsMax    = (character.objetsGrandsMax ?? 1) + passiveBonuses.grandSlots
@@ -903,15 +887,12 @@ export function HomeTab() {
               onUpdate={(v) => updateField('hpCurrent', v)}
             />
             <StatBar
-              label="FV"
-              current={character.fv}
-              max={fvBreakdown.total}
-              barColor={getBarColor('fv', character.fv, fvBreakdown.total)}
-              breakdown={fvBreakdown}
-              warning={getFvEffectLabel(character.fv, effectiveCon)}
-              onUpdate={(v) => updateField('fv', v)}
-              clampToMax={false}
-              min={-1}
+              label="Fatigue de route"
+              current={fatigue}
+              max={FATIGUE_MAX}
+              barColor={getBarColor('fatigue', fatigue, FATIGUE_MAX)}
+              warning={getFatigueEffectLabel(fatigue)}
+              onUpdate={(v) => updateField('fatigueRoute', v)}
             />
           </div>
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Character, Wound, WoundSeverity, Trait, InventoryItem, ContactRelation, LocationEntry, LocationType, FactionEntry, NoteSection } from '../engine/types'
-import type { EquipmentSlot } from '../engine/items-merged'
+import type { EquipmentSlot, MountSlot } from '../engine/items-merged'
 import { useItemsStore } from './itemsStore'
 import { calcHpBase, calcPeMax, calcPeRecovery } from '../engine/stats'
 import { computeAllBonuses } from '../engine/traits'
@@ -34,7 +34,7 @@ const DEFAULT_CHARACTER: Character = {
   stress: 65,
   reputation: 0,
   notoriete: 0,
-  fv: 2,
+  fatigueRoute: 0,
   corruption: 0,
   corruptionWeeklyUsed: 0,
   armure: 0,
@@ -123,6 +123,10 @@ interface CharacterStore {
   equipListItem:   (instanceId: string) => void
   unequipListItem: (instanceId: string) => void
   useInventoryItem: (instanceId: string) => void
+  // Monture
+  setMountLoaded:  (instanceId: string, loaded: boolean) => void
+  equipMountItem:  (instanceId: string) => void
+  unequipMountItem: (slot: MountSlot) => void
   // Journal
   addJournalEntry: () => string
   updateJournalEntry: (id: string, title: string, content: string) => void
@@ -494,12 +498,64 @@ export const useCharacterStore = create<CharacterStore>()(
         }),
 
       removeInventoryItem: (id) =>
+        set((s) => {
+          // Un harnachement retiré de l'inventaire est aussi retiré de la monture
+          const monture = s.character.monture
+          const mountEquipped = monture?.equipped
+            ? Object.fromEntries(Object.entries(monture.equipped).filter(([, instId]) => instId !== id))
+            : undefined
+          return {
+            character: {
+              ...s.character,
+              inventory: (s.character.inventory ?? []).filter((i) => i.id !== id),
+              ...(monture ? { monture: { ...monture, equipped: mountEquipped } } : {}),
+            },
+          }
+        }),
+
+      setMountLoaded: (instanceId, loaded) =>
         set((s) => ({
           character: {
             ...s.character,
-            inventory: (s.character.inventory ?? []).filter((i) => i.id !== id),
+            inventory: (s.character.inventory ?? []).map((i) =>
+              i.id === instanceId ? { ...i, onMount: loaded || undefined } : i
+            ),
           },
         })),
+
+      equipMountItem: (instanceId) =>
+        set((s) => {
+          const monture = s.character.monture
+          const inst = (s.character.inventory ?? []).find((i) => i.id === instanceId)
+          if (!monture || !inst) return s
+          const def = useItemsStore.getState().items.find((d) => d.id === inst.itemId)
+          if (!def?.mountSlot) return s
+          // Un objet équipé sur la monture n'est plus « chargé » ni porté par le perso
+          const equippedList = (s.character.equippedList ?? []).filter((id) => id !== instanceId)
+          const equipped = Object.fromEntries(
+            Object.entries(s.character.equipped ?? {}).filter(([, id]) => id !== instanceId)
+          )
+          return {
+            character: {
+              ...s.character,
+              equipped,
+              equippedList,
+              inventory: (s.character.inventory ?? []).map((i) =>
+                i.id === instanceId ? { ...i, onMount: undefined } : i
+              ),
+              monture: { ...monture, equipped: { ...(monture.equipped ?? {}), [def.mountSlot]: instanceId } },
+            },
+          }
+        }),
+
+      unequipMountItem: (slot) =>
+        set((s) => {
+          const monture = s.character.monture
+          if (!monture) return s
+          const equipped = { ...(monture.equipped ?? {}) }
+          delete equipped[slot]
+          return { character: { ...s.character, monture: { ...monture, equipped } } }
+        }),
 
       updateInventoryQty: (id, qty) =>
         set((s) => ({

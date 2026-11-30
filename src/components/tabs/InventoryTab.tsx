@@ -7,6 +7,7 @@ import { useItemsStore } from '../../store/itemsStore'
 import { ITEM_CATEGORIES, CLOTHING_SLOT, MULTI_EQUIP_CATEGORIES } from '../../engine/items-merged'
 import type { ItemCategory, VolumeSize, EquipmentSlot, ItemDef } from '../../engine/items-merged'
 import { calcEncombrementMax, calcInventoryPassiveBonuses } from '../../engine/stats'
+import { carriedInventory } from '../../engine/mounts'
 
 function normalize(s: string): string {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -178,6 +179,7 @@ const CATEGORY_COLOR: Record<ItemCategory, string> = {
   'Lumière':            'text-amber-300 border-amber-900/40',
   "Element d'intéret":  'text-purple-400 border-purple-900/60',
   'Autre':              'text-zinc-400 border-zinc-700',
+  'Harnachement':       'text-orange-300 border-orange-900/60',
 }
 
 // ─── Badges d'effets ──────────────────────────────────────────────────────────
@@ -368,7 +370,8 @@ function SyncButton() {
 function InventorySummary() {
   const { character } = useCharacterStore()
   const { items: ITEMS_LIST } = useItemsStore()
-  const inventory   = character.inventory ?? []
+  // Ce qui est sur la monture n'occupe ni le poids ni les places du personnage
+  const inventory   = carriedInventory(character)
   const equippedIds = new Set([
     ...Object.values(character.equipped ?? {}),
     ...(character.equippedList ?? []),
@@ -796,7 +799,8 @@ export function EquipmentPanel() {
 
 function InventoryRow({ instanceId, highlighted }: { instanceId: string; highlighted?: boolean }) {
   const { character, removeInventoryItem, updateInventoryQty, updateInventoryNotes,
-          equipItem, unequipItem, equipListItem, unequipListItem, useInventoryItem } = useCharacterStore()
+          equipItem, unequipItem, equipListItem, unequipListItem, useInventoryItem,
+          setMountLoaded, equipMountItem, unequipMountItem } = useCharacterStore()
   const { items: ITEMS_LIST } = useItemsStore()
 
   const item = (character.inventory ?? []).find((i) => i.id === instanceId)
@@ -875,6 +879,59 @@ function InventoryRow({ instanceId, highlighted }: { instanceId: string; highlig
             >
               Équiper
             </button>
+          )
+        )}
+
+        {/* Monture : équiper le harnachement / charger l'objet */}
+        {character.monture && (
+          def.mountSlot ? (
+            character.monture.equipped?.[def.mountSlot] === instanceId ? (
+              <>
+                <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-900/60 text-orange-300">
+                  🐎 ÉQUIPÉ
+                </span>
+                <button
+                  onClick={() => unequipMountItem(def.mountSlot!)}
+                  className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-zinc-600
+                             text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition-colors"
+                >
+                  Retirer
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => equipMountItem(instanceId)}
+                title={character.monture.equipped?.[def.mountSlot] ? "Remplace le harnachement actuel" : undefined}
+                className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-orange-800
+                           text-orange-400 hover:bg-orange-900/30 transition-colors"
+              >
+                🐎 Équiper
+              </button>
+            )
+          ) : !isEquipped && (
+            item.onMount ? (
+              <>
+                <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300">
+                  🐎 CHARGÉ
+                </span>
+                <button
+                  onClick={() => setMountLoaded(instanceId, false)}
+                  className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-zinc-600
+                             text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition-colors"
+                >
+                  Décharger
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => setMountLoaded(instanceId, true)}
+                title={`Charger sur ${character.monture.nom || 'la monture'}`}
+                className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-zinc-700
+                           text-zinc-500 hover:text-amber-300 hover:border-amber-800 transition-colors"
+              >
+                🐎
+              </button>
+            )
           )
         )}
 

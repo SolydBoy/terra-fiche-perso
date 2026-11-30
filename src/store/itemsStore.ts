@@ -1,13 +1,15 @@
 import { create } from 'zustand'
-import { loadItems } from '../engine/items'
-import type { ItemDef } from '../engine/items'
+import { loadItems, loadMounts } from '../engine/items'
+import type { ItemDef, MountDef } from '../engine/items'
 
 interface ItemsStore {
-  items: ItemDef[]
+  items:   ItemDef[]
+  mounts:  MountDef[]
   refresh: () => void
 }
 
 export const useItemsStore = create<ItemsStore>((set) => ({
   items:   loadItems(),
-  refresh: () => set({ items: loadItems() }),
+  mounts:  loadMounts(),
+  refresh: () => set({ items: loadItems(), mounts: loadMounts() }),
 }))

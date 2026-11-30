@@ -5,8 +5,9 @@
  * et par le sync browser (src/lib/syncNotion.ts).
  */
 
-import type { ItemDef, VolumeSize, ItemCategory, EquipmentSlot, ItemEffects, PassiveEffect, AttackDef } from '../engine/items'
+import type { ItemDef, VolumeSize, ItemCategory, EquipmentSlot, ItemEffects, PassiveEffect, AttackDef, MountDef, MountSlot, MountItemEffect } from '../engine/items'
 import type { NotionProperties, NotionPageRow } from './notionTypes'
+import { MOUNT_TRAITS } from '../engine/travel'
 
 // ─── Mappings ─────────────────────────────────────────────────────────────────
 
@@ -442,6 +443,139 @@ function convertSac(row: NotionPageRow): ConvertResult {
   }
 }
 
+// ─── Harnachement & montures ──────────────────────────────────────────────────
+
+const EMPLACEMENT_TO_MOUNT_SLOT: Record<string, MountSlot> = {
+  'Selle':   'selle',
+  'Bât':     'bat',
+  'Harnais': 'harnais',
+  'Armure':  'armure',
+}
+
+/** Lit la colonne Effets (JSON) en tolérant les guillemets typographiques de Notion. */
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  if (!raw.trim()) return null
+  const normalized = raw
+    .replace(/[“”«»]/g, '"')
+    .replace(/[‘’]/g, "'")
+  try {
+    const parsed = JSON.parse(normalized)
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+function num(v: unknown, fallback = 0): number {
+  return v == null || v === '' || isNaN(Number(v)) ? fallback : Number(v)
+}
+
+function numOrNull(v: unknown): number | null {
+  return v == null || v === '' || isNaN(Number(v)) ? null : Number(v)
+}
+
+/** "Pied sûr" / "pied-sur" / "Pied sur" → id de MOUNT_TRAITS */
+function traitId(label: string): string | null {
+  const key = slugify(label)
+  const found = MOUNT_TRAITS.find((t) => t.id === key || slugify(t.label) === key)
+  return found?.id ?? null
+}
+
+function convertHarnachement(row: NotionPageRow): ConvertResult {
+  const props    = row.properties
+  const notionId = row.id
+  const name     = getTitle(props)
+
+  if (!name) return { skipped: { name: '(vide)', reason: 'Nom vide' } }
+
+  const emplacement = getSelect(props, 'Emplacement')
+  const mountSlot   = EMPLACEMENT_TO_MOUNT_SLOT[emplacement]
+  if (!mountSlot) return { skipped: { name, reason: `Emplacement inconnu « ${emplacement} »` } }
+
+  const weight      = getNumber(props, 'Poids')
+  const volume      = VOLUME_MAP[getSelect(props, 'Volume')] ?? 'grand'
+  const tier        = getSelect(props, 'Tier')
+  const typeObj     = getSelect(props, 'Type')
+  const description = getRichText(props, 'Description')
+  const fx          = parseJsonObject(getRichText(props, 'Effets')) ?? {}
+
+  const armor = numOrNull(fx.armure ?? fx.armor)
+  const mountEffect: MountItemEffect = {}
+  if (numOrNull(fx.docilite) !== null) mountEffect.docilite = num(fx.docilite)
+  if (numOrNull(fx.charge)   !== null) mountEffect.charge   = num(fx.charge)
+
+  return {
+    item: {
+      id:        slugify(name),
+      notionId,
+      name,
+      weight:    weight ?? 2,
+      volume,
+      category:  'Harnachement',
+      labels:    [typeObj, tier, emplacement].filter(Boolean),
+      url:       notionPageUrl(notionId),
+      mountSlot,
+      ...(description                        ? { description }                  : {}),
+      ...(armor !== null                     ? { effects: { armor } }           : {}),
+      ...(Object.keys(mountEffect).length > 0 ? { mountEffect }                 : {}),
+    },
+  }
+}
+
+type MountConvertResult = { mount: MountDef } | { skipped: { name: string; reason: string } }
+
+function convertMonture(row: NotionPageRow): MountConvertResult {
+  const props    = row.properties
+  const notionId = row.id
+  const name     = getTitle(props)
+
+  if (!name) return { skipped: { name: '(vide)', reason: 'Nom vide' } }
+
+  const fx = parseJsonObject(getRichText(props, 'Effets'))
+  if (!fx) return { skipped: { name, reason: 'Effets vide ou JSON invalide' } }
+
+  const vitesse = (fx.vitesse ?? {}) as Record<string, unknown>
+  const charge  = (fx.charge ?? {}) as Record<string, unknown>
+  const conso   = (fx.consommation ?? {}) as Record<string, unknown>
+  const traits  = Array.isArray(fx.traits)
+    ? (fx.traits as unknown[]).map((t) => traitId(String(t))).filter((t): t is string => !!t)
+    : []
+
+  const tier        = getSelect(props, 'Tier')
+  const valeur      = getRichText(props, 'Valeur')
+  const description = getRichText(props, 'Description')
+
+  return {
+    mount: {
+      id:           slugify(name),
+      notionId,
+      name,
+      types:        getMultiSelect(props, 'Type'),
+      constitution: num(fx.constitution),
+      pv:           num(fx.pv),
+      armure:       num(fx.armure ?? fx.armor),
+      vitesse: {
+        facile:    numOrNull(vitesse.facile),
+        difficile: numOrNull(vitesse.difficile),
+        hostile:   numOrNull(vitesse.hostile),
+      },
+      charge: {
+        selle: num(charge.selle),
+        bat:   num(charge.bat),
+        trait: num(charge.trait),
+      },
+      consommation: { faim: num(conso.faim), soif: num(conso.soif) },
+      pature:       fx.pature === true,
+      docilite:     num(fx.docilite, 10),
+      traits,
+      url:          notionPageUrl(notionId),
+      ...(tier        ? { tier }        : {}),
+      ...(valeur      ? { valeur }      : {}),
+      ...(description ? { description } : {}),
+    },
+  }
+}
+
 // ─── Deduplicate IDs ──────────────────────────────────────────────────────────
 
 function deduplicateIds(items: ItemDef[]): ItemDef[] {
@@ -467,22 +601,26 @@ export interface ConvertSkipped {
 
 export interface ConvertAllResult {
   items:   ItemDef[]
+  mounts:  MountDef[]
   skipped: ConvertSkipped[]
 }
 
 export function convertAll(sections: {
-  objects:   NotionPageRow[]
-  vetements: NotionPageRow[]
-  armes:     NotionPageRow[]
-  sacs:      NotionPageRow[]
-  monnaies:  NotionPageRow[]
+  objects:       NotionPageRow[]
+  vetements:     NotionPageRow[]
+  armes:         NotionPageRow[]
+  sacs:          NotionPageRow[]
+  monnaies:      NotionPageRow[]
+  harnachement?: NotionPageRow[]
+  montures?:     NotionPageRow[]
 }): ConvertAllResult {
   const converters: { label: string; rows: NotionPageRow[]; convert: (r: NotionPageRow) => ConvertResult }[] = [
-    { label: 'Objets',    rows: sections.objects,   convert: convertObject   },
-    { label: 'Vêtements', rows: sections.vetements, convert: convertVetement },
-    { label: 'Armes',     rows: sections.armes,     convert: convertArme     },
-    { label: 'Sacs',      rows: sections.sacs,      convert: convertSac      },
-    { label: 'Monnaies',  rows: sections.monnaies,  convert: convertMonnaie  },
+    { label: 'Objets',       rows: sections.objects,             convert: convertObject       },
+    { label: 'Vêtements',    rows: sections.vetements,           convert: convertVetement     },
+    { label: 'Armes',        rows: sections.armes,               convert: convertArme         },
+    { label: 'Sacs',         rows: sections.sacs,                convert: convertSac          },
+    { label: 'Monnaies',     rows: sections.monnaies,            convert: convertMonnaie      },
+    { label: 'Harnachement', rows: sections.harnachement ?? [],  convert: convertHarnachement },
   ]
 
   const allItems:   ItemDef[]        = []
@@ -499,5 +637,12 @@ export function convertAll(sections: {
     }
   }
 
-  return { items: deduplicateIds(allItems), skipped: allSkipped }
+  const mounts: MountDef[] = []
+  for (const row of sections.montures ?? []) {
+    const result = convertMonture(row)
+    if ('mount' in result) mounts.push(result.mount)
+    else allSkipped.push({ section: 'Montures', ...result.skipped })
+  }
+
+  return { items: deduplicateIds(allItems), mounts, skipped: allSkipped }
 }

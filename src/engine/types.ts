@@ -80,6 +80,22 @@ export interface InventoryItem {
   itemId: string    // ref vers ItemDef.id
   quantity: number  // toujours >= 1
   notes?: string    // note libre
+  onMount?: boolean // chargé sur la monture : ne compte plus dans l'encombrement du perso
+}
+
+/**
+ * Monture du personnage — une instance d'une fiche de la base « Montures » (MountDef),
+ * comme un InventoryItem l'est d'un ItemDef. Seul l'état propre à la bête est stocké ici.
+ */
+export interface Monture {
+  defId?: string        // ref vers MountDef.id (absent des sauvegardes d'avant la base Notion)
+  nom: string           // nom donné à la bête
+  fatigue: number       // 0 Dispose → 4 À bout
+  pvCurrent?: number
+  joursEnsemble?: number  // jours de voyage avec ce cavalier (lien à 10)
+  notes?: string
+  /** Harnachement équipé : emplacement → id d'instance d'inventaire */
+  equipped?: Partial<Record<import('./items').MountSlot, string>>
 }
 
 export interface Character {
@@ -106,7 +122,8 @@ export interface Character {
   reputation?: number // −10 → +10
   notoriete?: number  // 0 → 10
   turnPlan?: import('./turnPlanner').TurnPlanState  // plan du prochain tour (onglet caché)
-  fv: number          // fatigue de voyage (0 → constitution)
+  fatigueRoute?: number  // Fatigue de route : 0 Dispos → 4 À bout (absent des anciennes sauvegardes)
+  monture?: Monture
   corruption: number            // 0–100, cumul permanent
   corruptionWeeklyUsed: number  // points de corruption dépensés cette semaine (remis à 0 manuellement)
   armure: number      // valeur d'armure de base (sans équipement)

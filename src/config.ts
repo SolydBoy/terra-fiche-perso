@@ -13,6 +13,8 @@ export const DB_VETEMENTS  = '103edc02-6d0d-43a3-a9f6-9ff9a154e578'
 export const DB_ARMES      = '87d0ab74-2176-43ef-8602-d7f4333499ec'
 export const DB_SACS       = '8cc862f2-8043-4f5d-ba75-52f3e286ae57'
 export const DB_MONNAIE    = '317abc3abb3a803fbe74f08dc135ee2b'
+export const DB_MONTURES   = '428abc3abb3a81c3a19acb97e194a857'
+export const DB_HARNACHEMENT = '428abc3abb3a8185b4f4cffa1185ee63'
 
 export const DB_TECHNIQUES = '203abc3abb3a8032ae39c2d02adc3764'
 export const DB_FAMILLES   = '203abc3abb3a8098b8a0c741ea6d7ffa'

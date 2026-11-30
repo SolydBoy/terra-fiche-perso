@@ -6,13 +6,13 @@
 import { convertAll } from './notionConvert'
 import type { ConvertAllResult } from './notionConvert'
 import type { NotionPageRow, NotionQueryResponse } from './notionTypes'
-import { NOTION_PROXY_URL, DB_OBJECTS, DB_VETEMENTS, DB_ARMES, DB_SACS, DB_MONNAIE } from '../config'
+import { NOTION_PROXY_URL, DB_OBJECTS, DB_VETEMENTS, DB_ARMES, DB_SACS, DB_MONNAIE, DB_MONTURES, DB_HARNACHEMENT } from '../config'
 
 const CACHE_KEY = 'notion_items_cache'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type DbKey = 'objects' | 'vetements' | 'armes' | 'sacs' | 'monnaies'
+export type DbKey = 'objects' | 'vetements' | 'armes' | 'sacs' | 'monnaies' | 'harnachement' | 'montures'
 
 export const DB_LABELS: Record<DbKey, string> = {
   objects:   'Objets',
@@ -20,6 +20,8 @@ export const DB_LABELS: Record<DbKey, string> = {
   armes:     'Armes',
   sacs:      'Sacs',
   monnaies:  'Monnaies',
+  harnachement: 'Harnachement',
+  montures:  'Montures',
 }
 
 const DB_IDS: Record<DbKey, string> = {
@@ -28,6 +30,8 @@ const DB_IDS: Record<DbKey, string> = {
   armes:     DB_ARMES,
   sacs:      DB_SACS,
   monnaies:  DB_MONNAIE,
+  harnachement: DB_HARNACHEMENT,
+  montures:  DB_MONTURES,
 }
 
 type RawSources = Record<DbKey, NotionPageRow[]>
@@ -68,21 +72,25 @@ async function fetchAll(dbId: string): Promise<{ rows: NotionPageRow[]; requests
 
 // ─── Cache helpers ────────────────────────────────────────────────────────────
 
+function emptySources(): RawSources {
+  return { objects: [], vetements: [], armes: [], sacs: [], monnaies: [], harnachement: [], montures: [] }
+}
+
 function loadSources(): RawSources {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
-    if (!raw) return { objects: [], vetements: [], armes: [], sacs: [], monnaies: [] }
-    const cached = JSON.parse(raw) as { sources?: RawSources }
-    return cached.sources ?? { objects: [], vetements: [], armes: [], sacs: [], monnaies: [] }
+    if (!raw) return emptySources()
+    const cached = JSON.parse(raw) as { sources?: Partial<RawSources> }
+    return { ...emptySources(), ...(cached.sources ?? {}) }
   } catch {
-    return { objects: [], vetements: [], armes: [], sacs: [], monnaies: [] }
+    return emptySources()
   }
 }
 
 function saveSources(sources: RawSources): void {
   const result    = convertAll(sources)
   const timestamp = new Date().toISOString()
-  localStorage.setItem(CACHE_KEY, JSON.stringify({ timestamp, sources, items: result.items }))
+  localStorage.setItem(CACHE_KEY, JSON.stringify({ timestamp, sources, items: result.items, mounts: result.mounts }))
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -95,7 +103,10 @@ export interface SyncResult extends ConvertAllResult {
 /** Sync une ou plusieurs BDDs (sans argument = sync complet). */
 export async function syncFromNotion(keys?: DbKey[]): Promise<SyncResult> {
   const t0      = performance.now()
-  const toSync  = keys ?? (Object.keys(DB_IDS) as DbKey[])
+  // Sans cache, une sync partielle remplacerait tout le catalogue bundlé par ces seules bases :
+  // on synchronise alors tout.
+  const hasCache = localStorage.getItem(CACHE_KEY) !== null
+  const toSync  = keys && hasCache ? keys : (Object.keys(DB_IDS) as DbKey[])
   const sources = loadSources()
 
   let totalRequests = 0
