@@ -73,6 +73,17 @@ export const CLOTHING_SLOT: Partial<Record<ItemCategory, EquipmentSlot>> = {
 /** Catégories pouvant avoir plusieurs items équipés simultanément */
 export const MULTI_EQUIP_CATEGORIES = new Set<ItemCategory>(['Armure', 'Survêtement', 'Accessoire'])
 
+/** Catégories dont les exemplaires s'empilent sur une seule ligne (quantité) */
+export const STACKABLE_CATEGORIES = new Set<ItemCategory>(['Monnaie', 'Munition', 'Nourriture', 'Craft', 'Santé'])
+
+/**
+ * Empilable ? Calculé à l'exécution (et pas seulement au sync Notion) pour que
+ * les objets déjà en cache profitent des règles à jour sans resynchroniser.
+ */
+export function isStackable(def: Pick<ItemDef, 'stackable' | 'category' | 'consumeEffect'>): boolean {
+  return !!def.stackable || STACKABLE_CATEGORIES.has(def.category) || !!def.consumeEffect
+}
+
 export interface ItemEffects {
   armor?:        number
   defenseBonus?: number

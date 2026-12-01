@@ -75,7 +75,9 @@ const TIER_ARMOR: Record<string, number> = {
   'T0': 1, 'T1': 2, 'T2': 3, 'T3': 4, 'T4': 5,
 }
 
-const STACKABLE_CATEGORIES = new Set<ItemCategory>(['Monnaie', 'Munition', 'Nourriture', 'Craft'])
+// Doit rester aligné sur STACKABLE_CATEGORIES / isStackable() de engine/items.ts
+// (dupliqué ici pour ne pas charger items.ts — localStorage, JSON — dans le script CLI)
+const STACKABLE_CATEGORIES = new Set<ItemCategory>(['Monnaie', 'Munition', 'Nourriture', 'Craft', 'Santé'])
 
 // ─── Notion property helpers ──────────────────────────────────────────────────
 

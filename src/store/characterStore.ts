@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Character, Wound, WoundSeverity, Trait, InventoryItem, ContactRelation, LocationEntry, LocationType, FactionEntry, NoteSection } from '../engine/types'
 import type { EquipmentSlot, MountSlot } from '../engine/items-merged'
+import { isStackable } from '../engine/items-merged'
 import { useItemsStore } from './itemsStore'
 import { calcHpBase, calcPeMax, calcPeRecovery } from '../engine/stats'
 import { computeAllBonuses } from '../engine/traits'
@@ -464,8 +465,11 @@ export const useCharacterStore = create<CharacterStore>()(
           const def = useItemsStore.getState().items.find((i) => i.id === itemId)
           if (!def) return s
           const inventory = s.character.inventory ?? []
-          if (def.stackable) {
-            const existing = inventory.find((i) => i.itemId === itemId)
+          if (isStackable(def)) {
+            // Empile sur la ligne portée par le perso plutôt que sur celle chargée sur la monture
+            const existing =
+              inventory.find((i) => i.itemId === itemId && !i.onMount) ??
+              inventory.find((i) => i.itemId === itemId)
             if (existing) {
               return {
                 character: {

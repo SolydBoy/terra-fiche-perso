@@ -4,7 +4,7 @@ import { syncFromNotion, getCachedTimestamp, DB_LABELS } from '../../lib/syncNot
 import type { DbKey, SyncStats } from '../../lib/syncNotion'
 import { useCharacterStore } from '../../store/characterStore'
 import { useItemsStore } from '../../store/itemsStore'
-import { ITEM_CATEGORIES, CLOTHING_SLOT, MULTI_EQUIP_CATEGORIES } from '../../engine/items-merged'
+import { ITEM_CATEGORIES, CLOTHING_SLOT, MULTI_EQUIP_CATEGORIES, isStackable } from '../../engine/items-merged'
 import type { ItemCategory, VolumeSize, EquipmentSlot, ItemDef } from '../../engine/items-merged'
 import { calcEncombrementMax, calcInventoryPassiveBonuses } from '../../engine/stats'
 import { carriedInventory } from '../../engine/mounts'
@@ -1185,7 +1185,7 @@ function ItemPicker() {
           <p className="text-xs text-zinc-600 italic py-2 text-center">Aucun objet trouvé</p>
         ) : (
           filtered.map((def) => {
-            const alreadyOwned = ownedIds.has(def.id) && !def.stackable
+            const alreadyOwned = ownedIds.has(def.id) && !isStackable(def)
             return (
               <div
                 key={def.id}
