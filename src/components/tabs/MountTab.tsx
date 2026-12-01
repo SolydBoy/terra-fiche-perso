@@ -8,10 +8,10 @@ import type { MountDef, MountSlot } from '../../engine/items'
 import type { Monture, StatBreakdown } from '../../engine/types'
 import { syncFromNotion } from '../../lib/syncNotion'
 import {
-  FATIGUE_MAX, LIEN_JOURS, MOUNT_NIGHTS, MOUNT_TRAITS, TERRAINS,
+  FATIGUE_MAX, MOUNT_NIGHTS, animauxPalier, lienJours, MOUNT_TRAITS, TERRAINS,
   getMountState, hasMountTrait, isFamiliere,
 } from '../../engine/travel'
-import { cargoStatus, mountEquippedIds, resolveMount } from '../../engine/mounts'
+import { animauxLevel, cargoStatus, mountEquippedIds, resolveMount } from '../../engine/mounts'
 
 // ── Petits composants ─────────────────────────────────────────────────────────
 
@@ -315,8 +315,10 @@ export function MountTab() {
   const state      = getMountState(m.fatigue)
   const pvCurrent  = Math.min(m.pvCurrent ?? view.pvMax, view.pvMax)
   const jours      = m.joursEnsemble ?? 0
-  const familiere  = isFamiliere(m)
-  const animauxLvl = (character.skills ?? {})['animaux'] ?? 0
+  const animauxLvl = animauxLevel(character)
+  const menager    = animauxPalier(animauxLvl)
+  const lien       = lienJours(animauxLvl)
+  const familiere  = isFamiliere(m, animauxLvl)
   const animauxCmd = `/gr 1d20+${animauxLvl} animaux`
   const traits     = MOUNT_TRAITS.filter((t) => hasMountTrait(def, t.id))
   const soif       = hasMountTrait(def, 'sobre') ? Math.round(def.consommation.soif / 2) : def.consommation.soif
@@ -401,7 +403,7 @@ export function MountTab() {
           <div className="mt-4 rounded-lg border border-zinc-800 bg-[#0f0f0f] px-3 py-2 space-y-1">
             <div className="flex items-center gap-2 text-xs">
               <span className="text-zinc-400">Lien avec le cavalier</span>
-              <span className="ml-auto font-mono text-zinc-300">{Math.min(jours, LIEN_JOURS)}/{LIEN_JOURS} jours</span>
+              <span className="ml-auto font-mono text-zinc-300">{Math.min(jours, lien)}/{lien} jours</span>
               <div className="flex items-center gap-1">
                 <button onClick={() => set('joursEnsemble', Math.max(0, jours - 1))}
                   className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px]">−</button>
@@ -412,14 +414,15 @@ export function MountTab() {
             <p className={`text-[10px] ${familiere ? 'text-emerald-400' : 'text-zinc-600'}`}>
               {familiere
                 ? 'Familière : Docilité −2 pour ce cavalier, elle vient quand il l\'appelle.'
-                : 'Chaque journée de voyage monté compte. Familière à 10 jours.'}
+                : `Chaque journée de voyage monté compte. Familière à ${lien} jours (10 − palier Animaux, min 5).`}
             </p>
           </div>
         </Card>
 
         <Card>
           <SectionTitle>Caractéristiques</SectionTitle>
-          <Row label="Constitution (jet d'endurance)" value={def.constitution} />
+          <Row label="Constitution (jet d'endurance)" value={def.constitution}
+            sub={menager ? `+${menager} en route : Ménager (Animaux ${animauxLvl})` : undefined} />
           <Row label="Docilité (DC Animaux)" value={view.docilite.total} sub={sourcesText(view.docilite)} />
           <Row label="Armure" value={view.armure.total} sub={sourcesText(view.armure)} />
           <Row label="PV max" value={view.pvMax} />

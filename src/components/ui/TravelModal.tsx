@@ -9,9 +9,10 @@ import {
   getAllure, getTerrain, getFatigueState, getMountState, getCharacterFatigue,
   clampFatigue, hungerThirstMalus, encumbranceMalus, isImmobilised,
   mountTerrain, mountAllowedAllures, hasMountTrait, mountDistance,
-  buildCheck, isSuccess,
+  buildCheck, isSuccess, animauxPalier,
 } from '../../engine/travel'
-import { cargoStatus, resolveMount } from '../../engine/mounts'
+import { animauxLevel, cargoStatus, resolveMount } from '../../engine/mounts'
+import { Roll20Roll } from './Roll20Roll'
 import type { MountView } from '../../engine/mounts'
 import type { AllureId, TerrainId, EnduranceCheck, RollModifier } from '../../engine/travel'
 
@@ -24,53 +25,6 @@ const TERRAIN_STYLE: Record<TerrainId, { icon: string; cls: string; selectedCls:
 }
 
 const FATIGUE_TEXT = ['text-emerald-400', 'text-yellow-400', 'text-orange-400', 'text-red-400', 'text-red-500']
-
-// ── Dé animé ──────────────────────────────────────────────────────────────────
-
-function DiceRoller({ die, label, onRolled }: { die: number; label?: string; onRolled: (v: number) => void }) {
-  const [display, setDisplay] = useState<number | null>(null)
-  const [rolling, setRolling] = useState(false)
-  const [done, setDone]       = useState(false)
-
-  function handleRoll() {
-    if (rolling || done) return
-    const result = Math.floor(Math.random() * die) + 1
-    setRolling(true)
-    const start = Date.now()
-    const id = setInterval(() => {
-      setDisplay(Math.floor(Math.random() * die) + 1)
-      if (Date.now() - start >= 900) {
-        clearInterval(id)
-        setDisplay(result)
-        setRolling(false)
-        setDone(true)
-        onRolled(result)
-      }
-    }, 60)
-  }
-
-  if (!rolling && !done) {
-    return (
-      <button
-        onClick={handleRoll}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-600
-                   text-zinc-300 hover:border-orange-500 hover:text-orange-400 transition-colors text-xs"
-      >
-        <span>🎲</span> {label ?? `d${die}`}
-      </button>
-    )
-  }
-
-  return (
-    <div className={`flex items-center gap-2 text-xs ${rolling ? 'animate-pulse' : ''}`}>
-      <span className="font-mono text-lg font-bold text-white bg-zinc-800 border border-zinc-600
-                       rounded w-8 h-8 flex items-center justify-center">
-        {display}
-      </span>
-      <span className="text-zinc-500">/ d{die}</span>
-    </div>
-  )
-}
 
 // ── Petits composants ─────────────────────────────────────────────────────────
 
@@ -119,12 +73,14 @@ function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (
 }
 
 /** Ligne de jet : DC, détail des modificateurs, dé, résultat. */
-function CheckRow({ title, check, roll, onRolled, failText }: {
-  title:    string
-  check:    EnduranceCheck
-  roll:     number | null
-  onRolled: (v: number) => void
-  failText: string
+function CheckRow({ title, rollLabel, check, roll, onRolled, failText }: {
+  title:     string
+  /** Libellé de la commande Roll20 (`/gr 1d20+X <rollLabel>`) */
+  rollLabel: string
+  check:     EnduranceCheck
+  roll:      number | null
+  onRolled:  (v: number | null) => void
+  failText:  string
 }) {
   const success = roll !== null ? isSuccess(check, roll) : null
   const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
@@ -146,7 +102,7 @@ function CheckRow({ title, check, roll, onRolled, failText }: {
         ))}
       </div>
       <div className="flex items-center gap-3">
-        <DiceRoller die={20} label="d20" onRolled={onRolled} />
+        <Roll20Roll die={20} bonus={check.bonus} label={rollLabel} value={roll} onChange={onRolled} />
         {roll !== null && (
           <p className={`text-xs font-bold ${success ? 'text-emerald-400' : 'text-red-400'}`}>
             {roll + check.bonus} — {success ? 'Réussite' : `Échec · ${failText}`}
@@ -221,7 +177,8 @@ export function TravelModal({ onClose }: { onClose: () => void }) {
   const fatigueState = getFatigueState(fatigue)
   // Ce qui est chargé sur la monture n'est pas compté ici (calcInventoryWeight l'exclut)
   const kg           = calcInventoryWeight(character, items).total
-  const animauxLvl   = (character.skills ?? {})['animaux'] ?? 0
+  const animauxLvl   = animauxLevel(character)
+  const menager      = animauxPalier(animauxLvl)
   const orientLvl    = (character.skills ?? {})['orientation'] ?? 0
 
   // ── La monture voyage-t-elle, et le perso est-il en selle ? ─────────────────
@@ -279,7 +236,10 @@ export function TravelModal({ onClose }: { onClose: () => void }) {
         getTerrain(mountTerrainId).dc + allureDef.dcMod
           - (hasMountTrait(mountDef, 'endurante') ? 2 : 0)
           + (cargo === 'surcharge' ? 4 : 0),
-        [{ label: `Constitution (${monture!.nom || mountDef.name})`, value: mountDef.constitution }],
+        [
+          { label: `Constitution (${monture!.nom || mountDef.name})`, value: mountDef.constitution },
+          ...(menager ? [{ label: `Ménager (Animaux ${animauxLvl})`, value: menager }] : []),
+        ],
       )
     : null
 
@@ -526,6 +486,7 @@ export function TravelModal({ onClose }: { onClose: () => void }) {
               {needsAnimaux && animauxCheck && (
                 <CheckRow
                   title={`Animaux — garder ${monture!.nom || 'la monture'} en terrain Hostile`}
+                  rollLabel={`Animaux — garder ${monture!.nom || 'la monture'} (DC ${animauxCheck.dc})`}
                   check={animauxCheck}
                   roll={rolls.animaux}
                   onRolled={(v) => setRolls((r) => ({ ...r, animaux: v }))}
@@ -536,6 +497,7 @@ export function TravelModal({ onClose }: { onClose: () => void }) {
               {mountCheck && (!needsAnimaux || rolls.animaux !== null) && (
                 <CheckRow
                   title={`Endurance — ${monture!.nom || 'monture'}`}
+                  rollLabel={`endurance ${monture!.nom || 'monture'} (DC ${mountCheck.dc})`}
                   check={mountCheck}
                   roll={rolls.mount}
                   onRolled={(v) => setRolls((r) => ({ ...r, mount: v }))}
@@ -546,6 +508,7 @@ export function TravelModal({ onClose }: { onClose: () => void }) {
               {riderCheck && (!needsAnimaux || rolls.animaux !== null) && (
                 <CheckRow
                   title={onFoot ? 'Endurance de route — à pied' : 'Endurance de route — cavalier en allure forcée'}
+                  rollLabel={`endurance de route (DC ${riderCheck.dc})`}
                   check={riderCheck}
                   roll={rolls.rider}
                   onRolled={(v) => setRolls((r) => ({ ...r, rider: v }))}
@@ -567,7 +530,8 @@ export function TravelModal({ onClose }: { onClose: () => void }) {
                 <div className="rounded-lg p-3 space-y-2 border border-orange-800/50 bg-orange-950/10">
                   <p className="text-xs font-bold text-orange-400">Stress — {fatigueState.label} : +1d10</p>
                   <div className="flex items-center gap-3">
-                    <DiceRoller die={10} onRolled={(v) => setRolls((r) => ({ ...r, stress: v }))} />
+                    <Roll20Roll die={10} label={`stress — ${fatigueState.label}`} value={rolls.stress}
+                      onChange={(v) => setRolls((r) => ({ ...r, stress: v }))} />
                     {rolls.stress !== null && (
                       <p className="text-xs font-semibold text-orange-300">+{rolls.stress} stress</p>
                     )}

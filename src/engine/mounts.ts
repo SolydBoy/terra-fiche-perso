@@ -8,6 +8,13 @@ import type { Character, InventoryItem, Monture, StatBreakdown } from './types'
 import type { ItemDef, MountDef, MountSlot } from './items'
 import { MOUNT_SLOTS } from './items'
 import { isFamiliere } from './travel'
+import { getSkillBreakdown } from './dons'
+
+/** Niveau effectif d'Animaux du personnage (points + dons). */
+export function animauxLevel(character: Character): number {
+  const base = (character.skills ?? {})['animaux'] ?? 0
+  return getSkillBreakdown(base, character.dons ?? [], 'animaux', 'Survie').reduce((s, x) => s + x.value, 0)
+}
 
 export interface EquippedHarness {
   slot: MountSlot
@@ -83,7 +90,7 @@ export function resolveMount(character: Character, items: ItemDef[], mounts: Mou
   for (const h of harness) {
     if (h.def.mountEffect?.docilite) dociliteSources.push({ label: h.def.name, value: h.def.mountEffect.docilite })
   }
-  if (isFamiliere(instance)) dociliteSources.push({ label: 'Lien (familière)', value: -2 })
+  if (isFamiliere(instance, animauxLevel(character))) dociliteSources.push({ label: 'Lien (familière)', value: -2 })
 
   // Chargement : objets chargés sur la monture, contre sa charge en bât
   const entries: CargoEntry[] = inventory

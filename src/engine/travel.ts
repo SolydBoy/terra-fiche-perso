@@ -202,11 +202,38 @@ export const MOUNT_NIGHTS: { id: MountNight; label: string; delta: number }[] = 
   { id: 'ecurie',    label: 'Écurie / relais',      delta: -2 },
 ]
 
-/** Jours de voyage ensemble pour que la monture devienne familière (Docilité −2 pour ce cavalier). */
-export const LIEN_JOURS = 10
+// ── Compétence Animaux ───────────────────────────────────────────────────────
 
-export function isFamiliere(monture: Monture): boolean {
-  return (monture.joursEnsemble ?? 0) >= LIEN_JOURS
+/** Palier d'Animaux : +1 tous les 4 niveaux (0 à +5 pour une compétence de 0 à 20). */
+export function animauxPalier(level: number): number {
+  return Math.max(0, Math.floor(level / 4))
+}
+
+/** DC du jet de soins au bivouac (d20 + Animaux). */
+export const SOINS_BIVOUAC_DC = 15
+
+/** Nuits que des soins réussis peuvent améliorer d'un cran (jamais au-delà de « nourrie »). */
+const SOINS_UPGRADE: Partial<Record<MountNight, MountNight>> = { rien: 'rationnee', rationnee: 'nourrie' }
+
+export function canImproveMountNight(night: MountNight): boolean {
+  return night in SOINS_UPGRADE
+}
+
+export function improvedMountNight(night: MountNight): MountNight {
+  return SOINS_UPGRADE[night] ?? night
+}
+
+/** Jours de voyage ensemble pour que la monture devienne familière (Docilité −2 pour ce cavalier). */
+export const LIEN_JOURS     = 10
+export const LIEN_JOURS_MIN = 5
+
+/** 10 jours moins le palier d'Animaux du cavalier, minimum 5. */
+export function lienJours(animaux = 0): number {
+  return Math.max(LIEN_JOURS_MIN, LIEN_JOURS - animauxPalier(animaux))
+}
+
+export function isFamiliere(monture: Monture, animaux = 0): boolean {
+  return (monture.joursEnsemble ?? 0) >= lienJours(animaux)
 }
 
 /**

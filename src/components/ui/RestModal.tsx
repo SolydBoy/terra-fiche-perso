@@ -3,8 +3,11 @@ import type { Wound, WoundSeverity } from '../../engine/types'
 import { useCharacterStore } from '../../store/characterStore'
 import { calcHpBase } from '../../engine/stats'
 import {
-  MOUNT_NIGHTS, clampFatigue, fatigueDeltaFromNR, getCharacterFatigue, getFatigueState, getMountState,
+  MOUNT_NIGHTS, SOINS_BIVOUAC_DC, canImproveMountNight, improvedMountNight,
+  clampFatigue, fatigueDeltaFromNR, getCharacterFatigue, getFatigueState, getMountState,
 } from '../../engine/travel'
+import { animauxLevel } from '../../engine/mounts'
+import { Roll20Roll } from './Roll20Roll'
 import type { MountNight } from '../../engine/travel'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -122,53 +125,6 @@ const SEVERITY_COLOR: Record<WoundSeverity, string> = {
 }
 const SEVERITY_NEXT: Partial<Record<WoundSeverity, WoundSeverity>> = { légère: 'grave', grave: 'critique' }
 
-// ── Dé animé ──────────────────────────────────────────────────────────────────
-
-function DiceRoller({ die, onRolled }: { die: number; onRolled: (v: number) => void }) {
-  const [display, setDisplay] = useState<number | null>(null)
-  const [rolling, setRolling] = useState(false)
-  const [done, setDone]       = useState(false)
-
-  function handleRoll() {
-    if (rolling || done) return
-    const result = Math.floor(Math.random() * die) + 1
-    setRolling(true)
-    const start = Date.now()
-    const id = setInterval(() => {
-      setDisplay(Math.floor(Math.random() * die) + 1)
-      if (Date.now() - start >= 1000) {
-        clearInterval(id)
-        setDisplay(result)
-        setRolling(false)
-        setDone(true)
-        onRolled(result)
-      }
-    }, 60)
-  }
-
-  if (!rolling && !done) {
-    return (
-      <button
-        onClick={handleRoll}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-600
-                   text-zinc-300 hover:border-orange-500 hover:text-orange-400 transition-colors text-xs"
-      >
-        <span>🎲</span> Lancer le d{die}
-      </button>
-    )
-  }
-
-  return (
-    <div className={`flex items-center gap-2 text-xs ${rolling ? 'animate-pulse' : ''}`}>
-      <span className="font-mono text-lg font-bold text-white bg-zinc-800 border border-zinc-600
-                       rounded w-8 h-8 flex items-center justify-center">
-        {display}
-      </span>
-      <span className="text-zinc-500">/ d{die}</span>
-    </div>
-  )
-}
-
 // ── Helpers d'affichage ────────────────────────────────────────────────────────
 
 function outcomeDesc(o: OutcomeKind): { text: string; color: string } {
@@ -198,7 +154,7 @@ function resolvedDesc(r: ResolvedOutcome): { text: string; color: string } {
 
 // ── Carte par blessure ─────────────────────────────────────────────────────────
 
-function WoundCard({ res, onRolled }: { res: WoundResolution; onRolled: (v: number) => void }) {
+function WoundCard({ res, onRolled }: { res: WoundResolution; onRolled: (v: number | null) => void }) {
   const { wound, outcome, resolved } = res
   const needsDice = outcome.kind === 'chance_heal' || outcome.kind === 'chance_aggravation'
   const die = needsDice ? (outcome as { die: number }).die : 6
@@ -235,7 +191,12 @@ function WoundCard({ res, onRolled }: { res: WoundResolution; onRolled: (v: numb
 
       {needsDice && (
         <div className="flex items-center gap-3 pt-0.5">
-          <DiceRoller die={die} onRolled={onRolled} />
+          <Roll20Roll
+            die={die}
+            label={`${outcome.kind === 'chance_heal' ? 'guérison' : 'aggravation'} — ${wound.description} (≤ ${(outcome as { threshold: number }).threshold})`}
+            value={res.rolledValue}
+            onChange={onRolled}
+          />
           {resolved && (
             <p className={`text-xs font-bold ${resolvedDesc(resolved).color}`}>
               {resolvedDesc(resolved).text}
@@ -264,6 +225,7 @@ export function RestModal({ onClose }: { onClose: () => void }) {
   const [resolutions, setResolutions] = useState<WoundResolution[]>([])
   const [restDay, setRestDay]         = useState(false)
   const [mountNight, setMountNight]   = useState<MountNight>('nourrie')
+  const [soinsRoll, setSoinsRoll]     = useState<number | null>(null)
 
   const { character, updateField, removeWound, toggleWoundTreated, updateWoundSeverity, updateWoundHpCost } = useCharacterStore()
 
@@ -272,7 +234,12 @@ export function RestModal({ onClose }: { onClose: () => void }) {
   const fatigueDelta   = nr !== null ? fatigueDeltaFromNR(nr) + (restDay ? -1 : 0) : 0
   const newFatigue     = clampFatigue(fatigue + fatigueDelta)
   const monture        = character.monture
-  const mountDelta     = MOUNT_NIGHTS.find((n) => n.id === mountNight)!.delta
+  // Soins au bivouac : d20 + Animaux contre DC 15, la nuit compte un cran mieux (max « nourrie »)
+  const animaux        = animauxLevel(character)
+  const canSoigner     = !!monture && canImproveMountNight(mountNight)
+  const soinsSuccess   = soinsRoll !== null && soinsRoll + animaux >= SOINS_BIVOUAC_DC
+  const effectiveNight = canSoigner && soinsSuccess ? improvedMountNight(mountNight) : mountNight
+  const mountDelta     = MOUNT_NIGHTS.find((n) => n.id === effectiveNight)!.delta
   const newMountFatigue = monture ? clampFatigue(monture.fatigue + mountDelta) : 0
   const fatigueText    = `Fatigue ${fatigue} → ${newFatigue} (${getFatigueState(newFatigue).label})`
   const fatigueColor   = newFatigue > fatigue ? 'text-orange-400' : 'text-teal-400'
@@ -286,10 +253,14 @@ export function RestModal({ onClose }: { onClose: () => void }) {
     setPhase('resolve')
   }
 
-  function handleDiceRolled(woundId: string, rollValue: number) {
+  function handleDiceRolled(woundId: string, rollValue: number | null) {
     setResolutions(prev => prev.map(res => {
       if (res.wound.id !== woundId) return res
-      return { ...res, rolledValue: rollValue, resolved: resolveFromOutcome(res.outcome, res.wound, rollValue) }
+      return {
+        ...res,
+        rolledValue: rollValue,
+        resolved: rollValue === null ? null : resolveFromOutcome(res.outcome, res.wound, rollValue),
+      }
     }))
   }
 
@@ -429,6 +400,32 @@ export function RestModal({ onClose }: { onClose: () => void }) {
                       </button>
                     ))}
                   </div>
+                  {canSoigner && (
+                    <div className={`rounded-lg px-3 py-2 border space-y-1.5 ${
+                      soinsRoll === null ? 'border-zinc-700/80 bg-[#141414]'
+                      : soinsSuccess ? 'border-emerald-800/60 bg-emerald-950/10'
+                      : 'border-red-800/70 bg-red-950/15'
+                    }`}>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-bold text-zinc-200">Soins au bivouac</span>
+                        <span className="text-zinc-600">(facultatif)</span>
+                        <span className="ml-auto font-mono text-[11px] text-zinc-400">
+                          d20 +{animaux} Animaux contre DC {SOINS_BIVOUAC_DC}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Roll20Roll die={20} bonus={animaux} label={`Animaux — soins au bivouac (DC ${SOINS_BIVOUAC_DC})`}
+                          value={soinsRoll} onChange={setSoinsRoll} />
+                        <p className={`text-[11px] ${soinsRoll === null ? 'text-zinc-500' : soinsSuccess ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}`}>
+                          {soinsRoll === null
+                            ? `Réussite : la nuit compte comme « ${MOUNT_NIGHTS.find((n) => n.id === improvedMountNight(mountNight))!.label} »`
+                            : soinsSuccess
+                              ? `Réussite — nuit « ${MOUNT_NIGHTS.find((n) => n.id === effectiveNight)!.label} »`
+                              : 'Échec — pas d\'amélioration'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
